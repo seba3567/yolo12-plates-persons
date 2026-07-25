@@ -320,3 +320,26 @@ footer a:hover { text-decoration: underline; }
   background: var(--warn);
   color: #0b1a10;
 }
+
+.settings input[type=range]:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.settings label.disabled {
+  opacity: 0.5;
+}
+
+.tag {
+  display: inline-block;
+  background: var(--accent-2);
+  color: #0b1a10;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  vertical-align: middle;
+}

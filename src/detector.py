@@ -297,7 +297,7 @@ class YOLODetector:
         xyxy = np.stack([x1, y1, x2, y2], axis=1)
 
         # NMS por clase
-        keep = self._nms(xyxy, confs, class_ids, iou)
+        keep = _nms(xyxy, confs, class_ids, iou)
         xyxy, confs, class_ids = xyxy[keep], confs[keep], class_ids[keep]
         if len(xyxy) > max_det:
             top = np.argsort(-confs)[:max_det]
@@ -347,28 +347,81 @@ class YOLODetector:
             ))
         return dets
 
-    @staticmethod
-    def _nms(boxes: np.ndarray, scores: np.ndarray,
-             classes: np.ndarray, iou_thr: float) -> np.ndarray:
-        """NMS per-class."""
-        if len(boxes) == 0:
-            return np.array([], dtype=np.int64)
-        x1, y1, x2, y2 = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
-        areas = np.maximum(0, x2 - x1) * np.maximum(0, y2 - y1)
-        order = np.argsort(-scores)
-        keep = []
-        while len(order) > 0:
-            i = order[0]
-            keep.append(i)
-            if len(order) == 1:
-                break
-            xx1 = np.maximum(x1[i], x1[order[1:]])
-            yy1 = np.maximum(y1[i], y1[order[1:]])
-            xx2 = np.minimum(x2[i], x2[order[1:]])
-            yy2 = np.minimum(y2[i], y2[order[1:]])
-            inter = np.maximum(0, xx2 - xx1) * np.maximum(0, yy2 - yy1)
-            iou = inter / (areas[i] + areas[order[1:]] - inter + 1e-9)
-            same_class = classes[order[1:]] == classes[i]
-            mask = (iou <= iou_thr) | (~same_class)
-            order = order[1:][mask]
-        return np.array(keep, dtype=np.int64)
+
+def adaptive_threshold(
+    detections: list,
+    factor: float = 0.5,
+    min_thr: float = 0.05,
+    max_thr: float = 0.50,
+    use_elbow: bool = True,
+) -> tuple:
+    """
+    Elige un umbral de confianza adaptativo basandose en la distribucion.
+
+    Estrategia:
+      1. Si no hay detecciones, devuelve ([], 0.0).
+      2. Ordena por confianza descendente.
+      3. Si use_elbow=True: busca el "codo" (mayor gap entre confianzas
+         consecutivas) y pone el threshold en el medio del gap. Esto
+         separa detecciones reales de ruido.
+      4. Si no hay codo claro, usa threshold = max(min_thr, min(top*factor, max_thr)).
+
+    Retorna (detections_filtradas, threshold_usado).
+
+    Para una sola deteccion, devuelve la deteccion y su propia confianza.
+    Para closeups extremos (conf < 0.15), el factor da un threshold bajo
+    automaticamente.
+    """
+    if not detections:
+        return ([], 0.0)
+
+    sorted_dets = sorted(detections, key=lambda d: -d.confidence)
+    top = sorted_dets[0].confidence
+
+    if len(sorted_dets) == 1:
+        return (sorted_dets, top)
+
+    thr = None
+    if use_elbow and len(sorted_dets) >= 3:
+        confs = [d.confidence for d in sorted_dets]
+        # gaps entre confianzas consecutivas (ordenadas)
+        gaps = [confs[i] - confs[i + 1] for i in range(len(confs) - 1)]
+        # ignorar el primer gap si es muy grande (probable: solo el top es real)
+        max_gap = max(gaps)
+        if max_gap > 0.15:  # gap significativo
+            elbow_idx = gaps.index(max_gap)
+            # threshold: entre la conf del top y la del siguiente
+            thr = (confs[elbow_idx] + confs[elbow_idx + 1]) / 2.0
+
+    if thr is None:
+        # Fallback: threshold basado en la mejor deteccion
+        thr = max(min_thr, min(top * factor, max_thr))
+
+    filtered = [d for d in sorted_dets if d.confidence >= thr]
+    return (filtered, thr)
+
+
+def _nms(boxes: np.ndarray, scores: np.ndarray,
+         classes: np.ndarray, iou_thr: float) -> np.ndarray:
+    """NMS per-class."""
+    if len(boxes) == 0:
+        return np.array([], dtype=np.int64)
+    x1, y1, x2, y2 = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+    areas = np.maximum(0, x2 - x1) * np.maximum(0, y2 - y1)
+    order = np.argsort(-scores)
+    keep = []
+    while len(order) > 0:
+        i = order[0]
+        keep.append(i)
+        if len(order) == 1:
+            break
+        xx1 = np.maximum(x1[i], x1[order[1:]])
+        yy1 = np.maximum(y1[i], y1[order[1:]])
+        xx2 = np.minimum(x2[i], x2[order[1:]])
+        yy2 = np.minimum(y2[i], y2[order[1:]])
+        inter = np.maximum(0, xx2 - xx1) * np.maximum(0, yy2 - yy1)
+        iou = inter / (areas[i] + areas[order[1:]] - inter + 1e-9)
+        same_class = classes[order[1:]] == classes[i]
+        mask = (iou <= iou_thr) | (~same_class)
+        order = order[1:][mask]
+    return np.array(keep, dtype=np.int64)

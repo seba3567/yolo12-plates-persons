@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from src import YOLODetector
+from src.detector import adaptive_threshold
 
 
 # Pesos por default (cambiar si querés otro)
@@ -59,6 +60,8 @@ def parse_args():
     p.add_argument("--ocr-langs", nargs="+", default=["en", "es"])
     p.add_argument("--save-annotated", default=None,
                    help="Si se da, guarda la imagen anotada con bboxes en este path")
+    p.add_argument("--auto-conf", action="store_true",
+                   help="Threshold adaptativo (ignora --conf)")
     return p.parse_args()
 
 
@@ -109,8 +112,16 @@ def main():
     # Detector
     det = YOLODetector(str(model_path), input_size=args.imgsz, class_names=DEFAULT_CLASSES)
     t0 = time.perf_counter()
-    result = det.predict(img, conf=args.conf, iou=args.iou)
+    # Inferencia a conf muy bajo para capturar todo, threshold se aplica despues
+    infer_conf = 0.05 if args.auto_conf else args.conf
+    result = det.predict(img, conf=infer_conf, iou=args.iou)
     elapsed = (time.perf_counter() - t0) * 1000.0
+
+    # Threshold adaptativo si se pidio
+    used_threshold = args.conf
+    if args.auto_conf:
+        filtered, used_threshold = adaptive_threshold(result.detections)
+        result.detections = filtered
 
     plates = []
     for d in result.detections:
@@ -164,7 +175,9 @@ def main():
         "provider": det.provider,
         "elapsed_ms": round(elapsed, 2),
         "fps": round(1000.0 / elapsed, 1) if elapsed > 0 else 0.0,
-        "conf_threshold": args.conf,
+        "conf_threshold": round(used_threshold, 3),
+        "conf_requested": args.conf,
+        "auto_conf": args.auto_conf,
         "plates_count": len(plates),
         "plates": plates,
     }

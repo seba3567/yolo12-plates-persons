@@ -30,8 +30,12 @@
 
       <section id="settings" class="settings">
         <label>
+          <input type="checkbox" id="autoConf" checked />
+          Auto
+        </label>
+        <label id="confLabel">
           Confianza
-          <input type="range" id="confSlider" min="0.05" max="0.9" step="0.05" value="0.15" />
+          <input type="range" id="confSlider" min="0.05" max="0.9" step="0.05" value="0.15" disabled />
           <span id="confValue">0.15</span>
         </label>
         <label>

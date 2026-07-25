@@ -10,8 +10,10 @@ const dz = $("#dropzone");
 const fileInput = $("#fileInput");
 const pickBtn = $("#pickBtn");
 const runBtn = $("#runBtn");
+const autoConf = $("#autoConf");
 const confSlider = $("#confSlider");
 const confValue = $("#confValue");
+const confLabel = $("#confLabel");
 const patternSelect = $("#patternSelect");
 const result = $("#result");
 const canvas = $("#canvas");
@@ -66,6 +68,12 @@ dz.addEventListener("drop", (e) => {
 
 confSlider.addEventListener("input", () => {
   confValue.textContent = Number(confSlider.value).toFixed(2);
+});
+
+autoConf.addEventListener("change", () => {
+  const useAuto = autoConf.checked;
+  confSlider.disabled = useAuto;
+  confLabel.classList.toggle("disabled", useAuto);
 });
 
 runBtn.addEventListener("click", () => {
@@ -177,8 +185,15 @@ async function runDetect() {
     const fd = new FormData();
     fd.append("image", currentFile);
 
-    const url = `/api/detect?conf=${encodeURIComponent(confSlider.value)}&pattern=${encodeURIComponent(patternSelect.value)}`;
-    const r = await fetch(url, { method: "POST", body: fd });
+    const params = new URLSearchParams({
+      pattern: patternSelect.value,
+    });
+    if (autoConf.checked) {
+      params.set("auto", "1");
+    } else {
+      params.set("conf", confSlider.value);
+    }
+    const r = await fetch(`/api/detect?${params}`, { method: "POST", body: fd });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
 
@@ -200,13 +215,16 @@ async function runDetect() {
 }
 
 function showMeta(d) {
+  const confLabel = d.auto_conf
+    ? `${d.conf_threshold} <span class="tag">auto</span>`
+    : `${d.conf_threshold}`;
   const fields = [
     ["Imagen", `${d.image.width}×${d.image.height}`],
     ["Patentes", `${d.plates_count}`],
     ["Proveedor", d.provider],
     ["Inferencia (Python)", `${d.elapsed_ms} ms · ${d.fps} FPS`],
     ["Total server", `${d.server_total_ms} ms`],
-    ["Confianza", d.conf_threshold],
+    ["Confianza", confLabel],
   ];
   meta.innerHTML = fields
     .map(([k, v]) => `<span>${k}</span><b>${v ?? "—"}</b>`)

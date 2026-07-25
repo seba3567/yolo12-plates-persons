@@ -53,19 +53,26 @@ function jsonError(msg: string, status = 400): Response {
   });
 }
 
-async function runPython(imagePath: string, outAnnotated: string): Promise<any> {
+async function runPython(imagePath: string, outAnnotated: string, opts: {
+  conf: number;
+  pattern: string;
+  autoConf: boolean;
+}): Promise<any> {
   const args = [
     PY_SCRIPT,
     imagePath,
     "--model",
     DEFAULT_MODEL,
-    "--conf",
-    "0.15",
     "--pattern",
-    "chile",
+    opts.pattern,
     "--save-annotated",
     outAnnotated,
   ];
+  if (opts.autoConf) {
+    args.push("--auto-conf");
+  } else {
+    args.push("--conf", String(opts.conf));
+  }
 
   const proc = spawn({
     cmd: [PYTHON, ...args],
@@ -165,8 +172,14 @@ async function handleDetect(req: Request): Promise<Response> {
     const annotatedName = `annot_${originalName}`;
     const annotatedPath = join(ANNOTATED_DIR, annotatedName);
 
+    // Parsear query params: ?conf=X&pattern=Y&auto=1
+    const url = new URL(req.url);
+    const conf = Number(url.searchParams.get("conf") ?? "0.15");
+    const pattern = url.searchParams.get("pattern") ?? "chile";
+    const autoConf = url.searchParams.get("auto") === "1" || url.searchParams.get("auto") === "true";
+
     const t0 = performance.now();
-    const result = await runPython(imagePath, annotatedPath);
+    const result = await runPython(imagePath, annotatedPath, { conf, pattern, autoConf });
     const totalMs = performance.now() - t0;
 
     return new Response(
