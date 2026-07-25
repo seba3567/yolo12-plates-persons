@@ -282,6 +282,40 @@ python -m src.infer_image -i foto.jpg -o out.jpg --task plates `
 vehículos y va directo a la patente — **~2x más rápido** que el pipeline
 clásico y mejor recall para placas difíciles.
 
+## Demo web (Bun + TypeScript)
+
+Para probar el modelo interactivamente, hay un servidor web en `web/`:
+
+```powershell
+cd web
+bun install
+bun server.ts
+# Abrir http://localhost:3000
+```
+
+**Features**:
+- Drag & drop o file picker para imágenes
+- Slider de confianza (0.10–0.90)
+- Selector de patrón (Chile / Argentina / Brasil / genérico / auto / off)
+- Canvas con bboxes dibujados en vivo
+- Lista de patentes detectadas con texto OCR + confianza
+- Imagen anotada descargable
+
+**Stack**:
+- Backend: Bun 1.3.14 + TypeScript (`web/server.ts`)
+- Inferencia: subprocess a `web/py/detect.py` (mismo venv que el resto del proyecto)
+- Frontend: vanilla HTML/CSS/JS (sin build step)
+
+**API**:
+- `GET  /api/health` → estado del server
+- `POST /api/detect` (multipart/form-data, campo `image`) → JSON con detecciones
+- `GET  /uploads/*`, `/annotated/*` → imágenes servidas
+
+**Performance medido** (3 imágenes del val set):
+- 4 patentes detectadas (88-93% confianza)
+- 92-100 FPS de inferencia YOLO (DirectML)
+- Total round-trip con OCR: ~900ms (primera vez, easyocr warmup), ~100-200ms después
+
 ## TODO / próximos pasos
 
 - [ ] Fine-tunear modelo de placas con el dataset `IA - Placas de Carro` (cuando

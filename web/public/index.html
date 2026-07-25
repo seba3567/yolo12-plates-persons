@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YOLO12 — Detector de Patentes</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>🪪 YOLO12 · Detector de Patentes</h1>
+      <p class="sub">
+        Subí una imagen y el modelo fine-tuneado (1 clase
+        <code>plate</code>, mAP50=0.86) busca patentes y las enmarca.
+      </p>
+    </header>
+
+    <main>
+      <section id="dropzone" class="dropzone" tabindex="0">
+        <input type="file" id="fileInput" accept="image/*" hidden />
+        <div class="dz-inner">
+          <div class="dz-icon">📷</div>
+          <div class="dz-text">
+            <strong>Arrastrá una imagen</strong> o
+            <button id="pickBtn" type="button">elegila</button>
+          </div>
+          <div class="dz-hint">JPG · PNG · WEBP · BMP &nbsp;·&nbsp; máx 20 MB</div>
+        </div>
+      </section>
+
+      <section id="settings" class="settings">
+        <label>
+          Confianza
+          <input type="range" id="confSlider" min="0.1" max="0.9" step="0.05" value="0.30" />
+          <span id="confValue">0.30</span>
+        </label>
+        <label>
+          Patrón
+          <select id="patternSelect">
+            <option value="chile" selected>Chile (BBRR99 / BB9999)</option>
+            <option value="argentina">Argentina</option>
+            <option value="brasil">Brasil (Mercosur)</option>
+            <option value="generico">Genérico</option>
+            <option value="auto">Auto</option>
+            <option value="off">Desactivado</option>
+          </select>
+        </label>
+        <button id="runBtn" type="button" disabled>Detectar</button>
+      </section>
+
+      <section id="result" class="result" hidden>
+        <div class="result-canvas-wrap">
+          <canvas id="canvas"></canvas>
+        </div>
+        <aside class="result-side">
+          <div class="meta" id="meta"></div>
+          <h2>Patentes detectadas <span id="count" class="badge">0</span></h2>
+          <ul id="platesList" class="plates"></ul>
+        </aside>
+      </section>
+
+      <section id="log" class="log" hidden></section>
+    </main>
+
+    <footer>
+      <small>
+        YOLO12n fine-tuneado sobre 4 datasets de patentes chilenas (1858 imgs).
+        Inferencia con ONNX Runtime + DirectML (AMD Radeon).
+        · <a href="/api/health" target="_blank">/api/health</a>
+      </small>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -30,6 +30,14 @@ weights/**/__pycache__/
 **/images.cache
 **/*.cache
 
+# Web runtime
+web/uploads/
+web/annotated/
+web/server.log
+web/node_modules/
+web/bun.lock
+web/.bun/
+
 # Datasets (pesados, zips ya en root — descargar por separado)
 datasets/raw/
 datasets/**/images/
