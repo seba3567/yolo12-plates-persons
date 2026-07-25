@@ -9,16 +9,38 @@ __pycache__/
 *$py.class
 *.so
 .Python
+*.pyc
 
-# Datos / modelos pesados
-weights/*.pt
-weights/*.onnx
-weights/*.engine
-weights/*.tflite
+# Modelos pesados (regenerables con export_mobile.py)
+weights/**/*.pt
+weights/**/*.onnx
+weights/**/*.bin
+weights/**/*.param
+weights/**/*.xml
+weights/**/*.tflite
+weights/**/*.mlpackage
+weights/**/*.mlmodel
+weights/**/*_ncnn_model/
+weights/**/*_openvino_model/
+weights/**/*_saved_model/
+weights/**/__pycache__/
+
+# Cache de datasets
+**/labels.cache
+**/images.cache
+**/*.cache
+
+# Datasets (pesados, zips ya en root — descargar por separado)
 datasets/raw/
-datasets/prepared/
+datasets/**/images/
+datasets/**/labels/
+datasets/int8_calib/
+datasets/plates_unified/images/
+datasets/plates_unified/labels/
+
+# Outputs
 runs/
-*.zip
+*.log
 
 # IDE
 .vscode/

@@ -38,6 +38,24 @@ COCO_CLASSES = [
     "hair drier", "toothbrush",
 ]
 
+
+def load_class_names_from_yaml(data_yaml: str | Path) -> list:
+    """Lee `names` desde un data.yaml (formato YOLO)."""
+    import yaml
+    p = Path(data_yaml)
+    if not p.exists():
+        return []
+    try:
+        d = yaml.safe_load(p.read_text(encoding="utf-8"))
+        names = d.get("names")
+        if isinstance(names, list):
+            return names
+        if isinstance(names, dict):
+            return [names[i] for i in sorted(names.keys())]
+    except Exception:
+        pass
+    return []
+
 # IDs relevantes para nuestros casos de uso
 VEHICLE_CLASSES = {"car", "motorcycle", "bus", "truck", "bicycle"}  # para placas
 PERSON_CLASS_ID = 0
@@ -134,7 +152,30 @@ class YOLODetector:
         )
         self.providers = self.session.get_providers()
         self.input_size = input_size
-        self.class_names = list(class_names) if class_names else COCO_CLASSES
+        # Si el ONNX tiene una sola clase y no se pasaron class_names,
+        # default sensato a ['plate'] o ['object'] según contexto
+        if class_names is not None:
+            self.class_names = list(class_names)
+        else:
+            # intentar inferir nc desde el output shape: (1, 4+nc, anchors)
+            try:
+                out_shape = self.session.get_outputs()[0].shape
+                # out_shape puede ser [1, 4+nc, anchors] o [1, anchors, 4+nc]
+                # El nuestro es [1, 5, 8400] = 1 clase
+                if isinstance(out_shape, (list, tuple)) and len(out_shape) >= 2:
+                    dim = out_shape[1] if isinstance(out_shape[1], int) else (
+                        out_shape[2] if len(out_shape) > 2 and isinstance(out_shape[2], int) else 0
+                    )
+                    if dim and dim > 0 and dim != 85:
+                        # modelo custom: nc = dim - 4
+                        nc = max(1, dim - 4)
+                        self.class_names = [f"class_{i}" for i in range(nc)]
+                    else:
+                        self.class_names = COCO_CLASSES
+                else:
+                    self.class_names = COCO_CLASSES
+            except Exception:
+                self.class_names = COCO_CLASSES
 
         in_meta = self.session.get_inputs()[0]
         out_meta = self.session.get_outputs()[0]

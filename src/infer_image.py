@@ -23,8 +23,10 @@ import numpy as np
 # Permitir `python src/infer_image.py ...`
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+ROOT = Path(__file__).resolve().parents[1]
+
 from src import PersonDetector, PlateReader, YOLODetector
-from src.detector import COCO_CLASSES
+from src.detector import COCO_CLASSES, load_class_names_from_yaml
 
 
 def parse_args() -> argparse.Namespace:
@@ -32,9 +34,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--input", "-i", required=True, help="Imagen/video/ruta o índice webcam (ej: 0)")
     p.add_argument("--output", "-o", default=None, help="Salida (imagen o .mp4). Si se omite, solo muestra.")
     p.add_argument("--task", choices=["plates", "persons", "all"], default="all")
-    p.add_argument("--vehicle-model", default="weights/yolo12n.onnx")
-    p.add_argument("--plate-model", default=None, help="Modelo YOLO fine-tuneado para placas (opcional)")
-    p.add_argument("--person-model", default="weights/yolo12n.onnx")
+    p.add_argument("--vehicle-model", default="weights/yolo12n_fp16.onnx")
+    p.add_argument("--plate-model", default=None, help="Modelo YOLO fine-tuneado para placas. Si se pasa, se usa SOLO este (sin paso de vehículo).")
+    p.add_argument("--person-model", default="weights/yolo12n_fp16.onnx")
     p.add_argument("--input-size", type=int, default=640)
     p.add_argument("--conf", type=float, default=0.35)
     p.add_argument("--iou", type=float, default=0.45)
@@ -161,16 +163,33 @@ def main():
     person_det = None
 
     if args.task in ("plates", "all"):
-        if not Path(args.vehicle_model).exists():
-            print(f"ERROR: modelo no encontrado: {args.vehicle_model}")
-            print("  exportalo primero con: python tools/export_onnx.py")
+        if args.plate_model and Path(args.plate_model).exists():
+            # Modelo fine-tuneado -> pipeline rápido, sin detectar vehículo
+            from src import PlateReaderFine
+            # Intentar leer nombres de clase del data.yaml
+            class_names = None
+            yaml_path = ROOT / "datasets" / "plates_unified" / "data.yaml"
+            if yaml_path.exists():
+                class_names = load_class_names_from_yaml(yaml_path) or None
+            plate_reader = PlateReaderFine(
+                plate_model=args.plate_model,
+                ocr_langs=["en", "es"],
+                use_pattern=args.pattern,
+                class_names=class_names,
+            )
+        elif Path(args.vehicle_model).exists():
+            # Pipeline clásico: vehículo -> crop -> OCR
+            plate_reader = PlateReader(
+                vehicle_model=args.vehicle_model,
+                plate_model=args.plate_model,
+                ocr_langs=["en", "es"],
+                use_pattern=args.pattern,
+            )
+        else:
+            print(f"ERROR: ni --plate-model ni --vehicle-model disponibles.")
+            print("  Entrená un modelo: python tools/train.py --task plates")
+            print("  O exportá uno base:  python tools/export_onnx.py")
             sys.exit(1)
-        plate_reader = PlateReader(
-            vehicle_model=args.vehicle_model,
-            plate_model=args.plate_model,
-            ocr_langs=["en", "es"],
-            use_pattern=args.pattern,
-        )
 
     if args.task in ("persons", "all"):
         if not Path(args.person_model).exists():

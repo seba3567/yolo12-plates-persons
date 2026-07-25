@@ -2,6 +2,7 @@
 from .detector import COCO_CLASSES, VEHICLE_CLASSES, Detection, PredictResult, YOLODetector
 from .person_detector import PersonDetector, PersonFrame, TrackedPerson
 from .plate_reader import PlateReader, PlateResult
+from .plate_reader_fine import PlateReaderFine
 
 __all__ = [
     "YOLODetector",
@@ -11,6 +12,7 @@ __all__ = [
     "VEHICLE_CLASSES",
     "PlateReader",
     "PlateResult",
+    "PlateReaderFine",
     "PersonDetector",
     "PersonFrame",
     "TrackedPerson",

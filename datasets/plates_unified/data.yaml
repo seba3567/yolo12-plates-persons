@@ -1,0 +1,9 @@
+# YOLO12 plates dataset — unificado
+# 4 datasets mergeados, clase unica 'plate' (id=0)
+path: C:/Users/sebas/OneDrive/Escritorio/yiki/yolo12 y training/datasets/plates_unified
+train: images/train
+val: images/val
+test: images/test
+
+nc: 1
+names: ['plate']

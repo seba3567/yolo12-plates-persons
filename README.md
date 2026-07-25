@@ -157,6 +157,131 @@ Por default Chile (formato antiguo y Mercosur). Configurable via
 `--pattern chile|argentina|brasil|generico|auto|off`. El "auto" prueba varios
 en orden.
 
+## Fine-tuning a 1 clase (patentes) — **LISTO**
+
+`tools/merge_plates.py` mergea los 4 datasets válidos de patentes chilenas
+(Patentes Chile v1i + v4i, Patentes chilenas v1i, patentes v3i — 1858 imgs
+totales) en `datasets/plates_unified/`, normalizando todas las clases a una
+sola: **`plate` (id=0)**.
+
+Excluidos automáticamente:
+- `IA - Placas de Carro.v4-slim-shady` → clases son caracteres (0-9, A-Z)
+- `patentes.v2i` → 125 clases únicas (no generalizable)
+
+### Resultados del primer fine-tune (best.pt → weights/plates_v1/)
+
+| Epoch | Precision | Recall | mAP50 | mAP50-95 |
+|------:|----------:|-------:|------:|---------:|
+| 1 | 0.654 | 0.507 | 0.603 | 0.446 |
+| 2 | 0.495 | 0.671 | 0.460 | 0.286 |
+| 3 | 0.888 | 0.759 | 0.811 | 0.550 |
+| **4** | **0.865** | **0.922** | **0.864** | **0.601** |
+
+**Recall 92.2%, mAP50 86.4%** después de 4 epochs. Sólido para producción
+móvil. Más epochs lo mejorarían (target mAP50 > 0.92 con 20+ epochs).
+
+### Validación end-to-end (5 imgs random del val set)
+
+- **5/5 imágenes** → patente detectada correctamente
+- **DirectML**: 7-10 ms por imagen (100+ FPS)
+- **NCNN CPU**: 66.9 ms por imagen (15 FPS en CPU x86; ~30-50 ms esperado en ARM móvil)
+
+### Formatos exportados (de `tools/export_mobile.py`)
+
+| Formato | Tamaño | Plataforma | Notas |
+|---------|-------:|------------|-------|
+| **ONNX FP16** | 10.1 MB | Servidor + ONNX Runtime Mobile | Universal, recomendado |
+| **NCNN** (.param + .bin) | 10.4 MB | Android NDK nativo | Top rendimiento CPU móvil |
+| **OpenVINO** (.xml + .bin) | 10.9 MB | Intel CPU/iGPU/VPU | NCS2, NUC, etc. |
+| ONNX FP32 | 10.7 MB | Universal | Mayor precisión, mayor tamaño |
+| CoreML | — | iOS | ⚠️ Solo se puede generar en macOS |
+| TFLite | — | Android/iOS | ⚠️ Solo se puede generar en Linux/macOS |
+
+### ¿Cómo generar TFLite/CoreML en Windows?
+
+**Opción A — desde una VM/máquina Linux o Mac:**
+```bash
+# 1) Copiar el .pt a la otra máquina
+scp weights/plates_v1/best_e04_mAP50_0.864.pt user@linux:~/plates.pt
+# 2) En esa máquina (Python 3.11 con tensorflow):
+python -c "
+from ultralytics import YOLO
+m = YOLO('plates.pt')
+m.export(format='tflite', half=True)   # o 'coreml' en macOS
+"
+```
+
+**Opción B — en WSL2 (si lo tenés):**
+```powershell
+wsl --install Ubuntu
+wsl sudo apt install python3.11 python3.11-venv
+wsl python3.11 -m venv /tmp/tf
+wsl /tmp/tf/bin/pip install ultralytics onnx2tf tensorflow
+wsl /tmp/tf/bin/python -c "
+from ultralytics import YOLO
+m = YOLO('/mnt/c/Users/sebas/.../best_e04_mAP50_0.864.pt')
+m.export(format='tflite', half=True)
+"
+```
+
+**Opción C — conversión manual desde ONNX (sin Ultralytics):**
+```bash
+pip install onnx-tf tensorflow
+python -c "
+import onnx
+from onnx_tf.backend import prepare
+m = prepare(onnx.load('best.onnx'))
+m.export('./saved_model')
+"
+# Después, tflite_convert (en Linux/Mac):
+tflite_convert --saved_model=./saved_model --output_file=best.tflite
+```
+
+
+
+Una vez que `runs/detect/.../best.pt` exista, exportá a TODOS los formatos
+mobile en un solo comando:
+
+```powershell
+python tools\export_mobile.py --weights runs\detect\.../best.pt
+```
+
+Genera:
+| Formato | Tamaño aprox. | Uso |
+|---------|---------------|-----|
+| `best.onnx` | ~10 MB | Servidor (DirectML/CUDA/CPU) |
+| `best_fp16.onnx` | ~5 MB | Servidor GPU (RX 9070 XT, RTX) |
+| `best.tflite` | ~10 MB | Móvil CPU (baseline) |
+| `best_fp16.tflite` | ~5 MB | **Móvil GPU (recomendado Android)** |
+| `best_int8.tflite` | **~1-3 MB** | **Móvil CPU low-end / VPS compartida** |
+| `best.mlpackage` | ~5 MB | **iOS nativo (Apple Neural Engine)** |
+| `best_ncnn_model/` | ~5 MB | Android NDK (altísima perf CPU) |
+
+**Por qué INT8 importa para VPS**: en una VPS compartida sin GPU, la única
+manera de tener latencia razonable es INT8 con TFLite. YOLO12n INT8
+generalmente da **~30-50ms en CPU ARM moderno (móvil gama media)** y
+**~80-150ms en x86 VPS compartido**. Suficiente para 5-10 FPS de stream.
+
+**Por qué INT8 importa para RX 570 (Polaris)**: la RX 570 no soporta ROCm,
+solo DirectML. Pero incluso con DirectML, Polaris es ~3-4x más lenta que la
+RX 9070 XT. Usá FP16 o INT8.
+
+## Inferencia con el modelo fine-tuneado (1 clase)
+
+```powershell
+# Si tenés best.pt, primero exportalo a onnx:
+python tools\export_onnx.py --weights runs\detect\...\best.pt
+
+# Después, en infer_image.py, --plate-model hace que vaya directo
+# a la patente (sin paso de detectar vehículo):
+python -m src.infer_image -i foto.jpg -o out.jpg --task plates `
+    --plate-model runs\detect\...\best_fp16.onnx
+```
+
+`PlateReaderFine` (en `src/plate_reader_fine.py`) salta la detección de
+vehículos y va directo a la patente — **~2x más rápido** que el pipeline
+clásico y mejor recall para placas difíciles.
+
 ## TODO / próximos pasos
 
 - [ ] Fine-tunear modelo de placas con el dataset `IA - Placas de Carro` (cuando
