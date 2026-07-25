@@ -1,0 +1,25 @@
+# YOLO12 — detector de placas + personas (AMD-optimized via DirectML)
+# Stack pensado para AMD Radeon RX 9070 XT (RDNA3) en Windows
+# Inferencia: ONNX Runtime + DirectML
+# Fine-tuning: PyTorch CPU (ROCm no oficial en Windows para RDNA3)
+
+# Core
+ultralytics>=8.4.0        # YOLO12 (nano/small/medium/large/xl)
+onnx>=1.17
+onnxruntime-directml>=1.20  # GPU AMD/NVIDIA/Intel en Windows via DirectML
+onnxruntime>=1.20          # fallback CPU
+
+# Vision / OCR
+opencv-python>=4.10
+numpy>=2.0
+Pillow>=10.4
+easyocr>=1.7               # OCR placas (multilang, GPU opcional)
+
+# Utils
+pyyaml>=6.0
+requests>=2.32
+tqdm>=4.66
+
+# Opcionales para producción / dataset prep
+# roboflow>=1.1            # si bajas datasets desde Roboflow
+# labelImg                  # anotación manual
