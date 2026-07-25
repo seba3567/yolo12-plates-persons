@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT))
 
 from src import YOLODetector
 from src.detector import adaptive_threshold
+from src.ocr import ocr_plate, is_tesseract_available
 
 
 # Pesos por default (cambiar si querés otro)
@@ -62,6 +63,12 @@ def parse_args():
                    help="Si se da, guarda la imagen anotada con bboxes en este path")
     p.add_argument("--auto-conf", action="store_true",
                    help="Threshold adaptativo (ignora --conf)")
+    p.add_argument("--ocr-engine", default="easyocr",
+                   choices=["easyocr", "tesseract", "both", "none"],
+                   help="Engine OCR: easyocr (default), tesseract, both (compara), none")
+    p.add_argument("--no-preprocess", dest="preprocess", action="store_false",
+                   help="Saltar el preprocesamiento del crop antes de OCR")
+    p.set_defaults(preprocess=True)
     return p.parse_args()
 
 
@@ -142,26 +149,33 @@ def main():
             x2, y2 = min(w, x2), min(h, y2)
             if x2 > x1 + 8 and y2 > y1 + 8:
                 crop = img[y1:y2, x1:x2]
-                # EasyOCR
-                try:
-                    import easyocr
-                    # Lazy load (singleton-like)
-                    if not hasattr(main, "_reader"):
-                        main._reader = easyocr.Reader(args.ocr_langs, gpu=False, verbose=False)
-                    r = main._reader.readtext(crop, detail=1, paragraph=False)
-                    if r:
-                        best = max(r, key=lambda x: x[2])
-                        raw = best[1]
-                        ocr_conf = float(best[2])
-                        # Normalizar y validar
-                        import re
-                        cleaned = re.sub(r"[^A-Z0-9\-\s]", "", raw.upper()).strip()
-                        plate["raw_text"] = cleaned
-                        plate["ocr_conf"] = ocr_conf
+                # OCR pipeline con preprocessing
+                engines_map = {
+                    "easyocr": ["easyocr"],
+                    "tesseract": ["tesseract"],
+                    "both": ["easyocr", "tesseract"],
+                    "none": [],
+                }
+                engines = engines_map.get(args.ocr_engine, ["easyocr"])
+                if engines:
+                    try:
+                        result = ocr_plate(
+                            crop,
+                            engines=engines,
+                            use_preprocess=args.preprocess,
+                        )
+                        plate["raw_text"] = result["text"]
+                        plate["ocr_conf"] = result["confidence"]
+                        plate["ocr_engine"] = result["engine"]
+                        plate["ocr_raw"] = {
+                            k: list(v) for k, v in result.get("raw", {}).items()
+                        }
                         # Validar patron
-                        plate["text"], plate["pattern_matched"] = _match_pattern(cleaned, args.pattern)
-                except Exception as e:
-                    plate["ocr_error"] = str(e)
+                        plate["text"], plate["pattern_matched"] = _match_pattern(
+                            result["text"], args.pattern
+                        )
+                    except Exception as e:
+                        plate["ocr_error"] = str(e)
 
         plates.append(plate)
 
@@ -178,6 +192,9 @@ def main():
         "conf_threshold": round(used_threshold, 3),
         "conf_requested": args.conf,
         "auto_conf": args.auto_conf,
+        "ocr_engine": args.ocr_engine,
+        "preprocess": args.preprocess,
+        "tesseract_available": is_tesseract_available(),
         "plates_count": len(plates),
         "plates": plates,
     }

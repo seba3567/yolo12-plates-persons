@@ -15,6 +15,8 @@ const confSlider = $("#confSlider");
 const confValue = $("#confValue");
 const confLabel = $("#confLabel");
 const patternSelect = $("#patternSelect");
+const ocrSelect = $("#ocrSelect");
+const preprocCheck = $("#preprocCheck");
 const result = $("#result");
 const canvas = $("#canvas");
 const meta = $("#meta");
@@ -187,7 +189,13 @@ async function runDetect() {
 
     const params = new URLSearchParams({
       pattern: patternSelect.value,
+      ocr: ocrSelect.value,
     });
+    if (preprocCheck.checked) {
+      params.set("preprocess", "1");
+    } else {
+      params.set("preprocess", "0");
+    }
     if (autoConf.checked) {
       params.set("auto", "1");
     } else {
@@ -218,6 +226,9 @@ function showMeta(d) {
   const confLabel = d.auto_conf
     ? `${d.conf_threshold} <span class="tag">auto</span>`
     : `${d.conf_threshold}`;
+  const ocrLabel = d.ocr_engine === "none"
+    ? "off"
+    : `${d.ocr_engine}${d.preprocess ? " +preproc" : ""}${!d.tesseract_available && d.ocr_engine !== "easyocr" && d.ocr_engine !== "none" ? " (tess N/A)" : ""}`;
   const fields = [
     ["Imagen", `${d.image.width}×${d.image.height}`],
     ["Patentes", `${d.plates_count}`],
@@ -225,6 +236,7 @@ function showMeta(d) {
     ["Inferencia (Python)", `${d.elapsed_ms} ms · ${d.fps} FPS`],
     ["Total server", `${d.server_total_ms} ms`],
     ["Confianza", confLabel],
+    ["OCR", ocrLabel],
   ];
   meta.innerHTML = fields
     .map(([k, v]) => `<span>${k}</span><b>${v ?? "—"}</b>`)

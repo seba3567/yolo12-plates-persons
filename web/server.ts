@@ -57,6 +57,8 @@ async function runPython(imagePath: string, outAnnotated: string, opts: {
   conf: number;
   pattern: string;
   autoConf: boolean;
+  ocrEngine: string;
+  preprocess: boolean;
 }): Promise<any> {
   const args = [
     PY_SCRIPT,
@@ -65,6 +67,8 @@ async function runPython(imagePath: string, outAnnotated: string, opts: {
     DEFAULT_MODEL,
     "--pattern",
     opts.pattern,
+    "--ocr-engine",
+    opts.ocrEngine,
     "--save-annotated",
     outAnnotated,
   ];
@@ -72,6 +76,9 @@ async function runPython(imagePath: string, outAnnotated: string, opts: {
     args.push("--auto-conf");
   } else {
     args.push("--conf", String(opts.conf));
+  }
+  if (!opts.preprocess) {
+    args.push("--no-preprocess");
   }
 
   const proc = spawn({
@@ -172,14 +179,18 @@ async function handleDetect(req: Request): Promise<Response> {
     const annotatedName = `annot_${originalName}`;
     const annotatedPath = join(ANNOTATED_DIR, annotatedName);
 
-    // Parsear query params: ?conf=X&pattern=Y&auto=1
+    // Parsear query params: ?conf=X&pattern=Y&auto=1&ocr=easyocr&preprocess=1
     const url = new URL(req.url);
     const conf = Number(url.searchParams.get("conf") ?? "0.15");
     const pattern = url.searchParams.get("pattern") ?? "chile";
     const autoConf = url.searchParams.get("auto") === "1" || url.searchParams.get("auto") === "true";
+    const ocrEngine = url.searchParams.get("ocr") ?? "easyocr";
+    const preprocess = !(url.searchParams.get("preprocess") === "0" || url.searchParams.get("preprocess") === "false");
 
     const t0 = performance.now();
-    const result = await runPython(imagePath, annotatedPath, { conf, pattern, autoConf });
+    const result = await runPython(imagePath, annotatedPath, {
+      conf, pattern, autoConf, ocrEngine, preprocess,
+    });
     const totalMs = performance.now() - t0;
 
     return new Response(
