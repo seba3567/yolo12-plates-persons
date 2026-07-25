@@ -24,6 +24,12 @@ const platesList = $("#platesList");
 const count = $("#count");
 const log = $("#log");
 
+const plateGallery = $("#plateGallery");
+const pgCount = $("#pgCount");
+const pgGrid = $("#pgGrid");
+let currentPlates = [];
+let currentGalleryFilter = "all";
+
 let currentFile = null;
 let currentBitmap = null;
 let busy = false;
@@ -106,6 +112,9 @@ function loadFile(file) {
     platesList.innerHTML = "";
     count.textContent = "0";
     meta.innerHTML = "";
+    pgGrid.innerHTML = "";
+    plateGallery.hidden = true;
+    currentPlates = [];
     URL.revokeObjectURL(url);
   };
   img.src = url;
@@ -212,6 +221,7 @@ async function runDetect() {
     showPlates(data.plates);
 
     if (currentBitmap) drawPlates(currentBitmap, data.plates);
+    renderPlateGallery(data.plates, currentBitmap);
   } catch (e) {
     logMsg(`Error: ${e.message}`, "err");
   } finally {
@@ -285,6 +295,156 @@ function logMsg(msg, kind = "") {
   log.appendChild(span);
   log.scrollTop = log.scrollHeight;
 }
+
+// ---------------- Plate Gallery ----------------
+
+function renderPlateGallery(plates, sourceImage) {
+  currentPlates = plates;
+  if (!plates || plates.length === 0) {
+    plateGallery.hidden = true;
+    return;
+  }
+  plateGallery.hidden = false;
+  applyFilter(currentGalleryFilter);
+}
+
+function applyFilter(filter) {
+  currentGalleryFilter = filter;
+  // Marcar filtro activo
+  document.querySelectorAll(".pg-filter").forEach((b) => {
+    b.classList.toggle("active", b.dataset.filter === filter);
+  });
+  if (!currentPlates) return;
+  pgCount.textContent = currentPlates.length;
+
+  let plates = currentPlates;
+  if (filter === "ok") plates = plates.filter((p) => p.text);
+  else if (filter === "no") plates = plates.filter((p) => !p.text);
+
+  pgGrid.innerHTML = "";
+  if (plates.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "pg-empty-state";
+    empty.textContent = filter === "ok"
+      ? "Ninguna patente con texto leído."
+      : filter === "no"
+      ? "Todas las patentes tienen texto leído."
+      : "Sin detecciones.";
+    pgGrid.appendChild(empty);
+    return;
+  }
+
+  plates.forEach((p, i) => {
+    pgGrid.appendChild(buildPlateCard(p, i));
+  });
+}
+
+function buildPlateCard(plate, idx) {
+  const card = document.createElement("div");
+  card.className = "pg-card" + (plate.text ? "" : " no-text");
+  card.dataset.idx = String(idx);
+
+  // Thumbnail (crop)
+  const thumb = document.createElement("div");
+  thumb.className = "pg-thumb";
+  if (currentBitmap) {
+    try {
+      const c = document.createElement("canvas");
+      const [x1, y1, x2, y2] = plate.bbox;
+      const padX = (x2 - x1) * 0.2;
+      const padY = (y2 - y1) * 0.2;
+      const sx = Math.max(0, Math.floor(x1 - padX));
+      const sy = Math.max(0, Math.floor(y1 - padY));
+      const ex = Math.min(currentBitmap.naturalWidth, Math.ceil(x2 + padX));
+      const ey = Math.min(currentBitmap.naturalHeight, Math.ceil(y2 + padY));
+      const cw = ex - sx;
+      const ch = ey - sy;
+      if (cw > 4 && ch > 4) {
+        c.width = cw;
+        c.height = ch;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(currentBitmap, sx, sy, cw, ch, 0, 0, cw, ch);
+        thumb.appendChild(c);
+      } else {
+        thumb.textContent = "?";
+      }
+    } catch {
+      thumb.textContent = "?";
+    }
+  } else {
+    thumb.textContent = "?";
+  }
+  card.appendChild(thumb);
+
+  // Info
+  const info = document.createElement("div");
+  info.className = "pg-info";
+
+  const txt = document.createElement("div");
+  txt.className = "pg-text" + (plate.text ? "" : " empty");
+  txt.textContent = plate.text || "(OCR no leyó texto)";
+  info.appendChild(txt);
+
+  const row = document.createElement("div");
+  row.className = "pg-row";
+
+  // Pattern
+  if (plate.pattern_matched) {
+    const t = document.createElement("span");
+    t.className = "pg-tag pattern";
+    t.textContent = plate.pattern_matched;
+    row.appendChild(t);
+  } else if (plate.raw_text) {
+    const t = document.createElement("span");
+    t.className = "pg-tag nopattern";
+    t.textContent = "no match";
+    row.appendChild(t);
+  }
+
+  // Engine
+  if (plate.ocr_engine && plate.ocr_engine !== "none") {
+    const t = document.createElement("span");
+    t.className = "pg-tag engine";
+    t.textContent = plate.ocr_engine;
+    row.appendChild(t);
+  }
+
+  // Bbox conf
+  const conf = document.createElement("span");
+  conf.className = "pg-conf";
+  conf.textContent = `${(plate.confidence * 100).toFixed(0)}%`;
+  row.appendChild(conf);
+
+  info.appendChild(row);
+  card.appendChild(info);
+
+  // Click -> highlight en el canvas
+  card.addEventListener("click", () => {
+    // Quitar highlight previo
+    document.querySelectorAll(".pg-card").forEach((c) =>
+      c.classList.remove("selected")
+    );
+    card.classList.add("selected");
+    // Dibujar solo esta patente
+    if (currentBitmap) {
+      drawPlates(currentBitmap, [plate]);
+    }
+  });
+  // Doble click -> volver a todas
+  card.addEventListener("dblclick", () => {
+    document.querySelectorAll(".pg-card").forEach((c) =>
+      c.classList.remove("selected")
+    );
+    if (currentBitmap) drawPlates(currentBitmap, currentPlates);
+  });
+
+  return card;
+}
+
+// Filtros
+document.querySelectorAll(".pg-filter").forEach((b) => {
+  b.addEventListener("click", () => applyFilter(b.dataset.filter));
+});
 
 // health check al cargar
 fetch("/api/health")
