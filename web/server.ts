@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, extname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
-const PORT = Number(process.env.PORT ?? 3000);
+const PORT = Number(process.env.PORT ?? 8584);
 const ROOT = resolve(import.meta.dir, "..");
 const WEB_DIR = import.meta.dir;
 const PUBLIC_DIR = join(WEB_DIR, "public");
@@ -60,7 +60,7 @@ async function runPython(imagePath: string, outAnnotated: string): Promise<any> 
     "--model",
     DEFAULT_MODEL,
     "--conf",
-    "0.30",
+    "0.15",
     "--pattern",
     "chile",
     "--save-annotated",
