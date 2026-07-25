@@ -184,7 +184,7 @@ async function handleDetect(req: Request): Promise<Response> {
     const conf = Number(url.searchParams.get("conf") ?? "0.15");
     const pattern = url.searchParams.get("pattern") ?? "chile";
     const autoConf = url.searchParams.get("auto") === "1" || url.searchParams.get("auto") === "true";
-    const ocrEngine = url.searchParams.get("ocr") ?? "easyocr";
+    const ocrEngine = url.searchParams.get("ocr") ?? "ensemble";
     const preprocess = !(url.searchParams.get("preprocess") === "0" || url.searchParams.get("preprocess") === "false");
 
     const t0 = performance.now();

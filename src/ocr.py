@@ -216,3 +216,142 @@ def ocr_plate(
         "engine": best_engine or (next(iter(raw)) if raw else "none"),
         "raw": raw,
     }
+
+
+# ---------- Ensemble multi-engine + multi-scale ----------
+
+def _vote_candidates(candidates: List[Tuple[str, float, str]]) -> Tuple[str, float, str]:
+    """
+    Dado [(text, conf, engine), ...] elige el mejor por votacion + score.
+
+    Estrategia:
+      1. Agrupar textos similares (mismo set de chars alfanumericos)
+      2. Sumar scores (plausibilidad * conf) de cada grupo
+      3. Elegir el de mayor score acumulado
+    """
+    if not candidates:
+        return ("", 0.0, "")
+    # Agrupar por texto "normalizado" (sin guiones, espacios, case)
+    groups: dict = {}
+    for text, conf, engine in candidates:
+        key = re.sub(r"[^A-Z0-9]", "", text.upper())
+        if not key:
+            continue
+        if key not in groups:
+            groups[key] = []
+        groups[key].append((text, conf, engine))
+
+    if not groups:
+        # Si todo da vacio, devolvemos el de mayor confianza raw
+        best = max(candidates, key=lambda x: x[1])
+        return best
+
+    # Score por grupo: sum(scores) + bonus por cantidad de votos
+    best_key = None
+    best_score = -1.0
+    best_text = ""
+    best_engine = ""
+    for key, items in groups.items():
+        score = sum(_score_plate(t) * max(c, 0.0) for t, c, _ in items)
+        score += 0.1 * (len(items) - 1)  # bonus por acuerdo
+        if score > best_score:
+            best_score = score
+            best_key = key
+            # Tomar el de mayor confianza dentro del grupo como representativo
+            top = max(items, key=lambda x: x[1])
+            best_text, _, best_engine = top
+    if not best_text:
+        best = max(candidates, key=lambda x: x[1])
+        return best
+    return (best_text, best_score, best_engine)
+
+
+def ocr_plate_ensemble(
+    crop: np.ndarray,
+    engines: List[str] = ("easyocr", "tesseract"),
+    scales: Tuple[float, ...] = (1.0, 2.0, 3.0),
+    use_preprocess: bool = True,
+) -> dict:
+    """
+    Ensemble OCR: prueba multiples engines y multiples escalas, vota.
+
+    Para cada engine y cada escala:
+      1. Reescala crop
+      2. Preprocesa segun el engine
+      3. Corre OCR
+      4. Acumula candidatos
+
+    Luego vota: agrupa por texto normalizado y elige el de mayor score.
+    """
+    candidates: List[Tuple[str, float, str]] = []
+
+    for scale in scales:
+        # Crop re-escalado
+        if scale != 1.0:
+            h, w = crop.shape[:2]
+            new_w, new_h = int(w * scale), int(h * scale)
+            if new_w < 8 or new_h < 8:
+                continue
+            try:
+                scaled = cv2.resize(crop, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
+            except Exception:
+                continue
+        else:
+            scaled = crop
+
+        # Preprocesar segun engine objetivo
+        for eng in engines:
+            eng_l = eng.strip().lower()
+            try:
+                if eng_l in ("easy", "easyocr"):
+                    proc = scaled
+                    if use_preprocess:
+                        try:
+                            proc = preprocess_for_ocr(
+                                scaled, pad_pct=0.40, target_min_height=200,
+                                use_binarize=False, use_deskew=True,
+                            )
+                        except Exception:
+                            proc = scaled
+                    t, c = ocr_easy(proc)
+                elif eng_l in ("tess", "tesseract"):
+                    proc = scaled
+                    if use_preprocess:
+                        try:
+                            proc = preprocess_for_ocr(
+                                scaled, pad_pct=0.30, target_min_height=100,
+                                use_binarize=True, use_deskew=False,
+                            )
+                        except Exception:
+                            proc = scaled
+                    t, c = ocr_tesseract(proc)
+                else:
+                    continue
+                if t and len(t) >= 2:
+                    candidates.append((t, c, eng_l))
+            except Exception:
+                continue
+
+    if not candidates:
+        return {
+            "text": "",
+            "confidence": 0.0,
+            "engine": "none",
+            "raw": [],
+        }
+
+    # Votacion
+    best_text, best_score, best_engine = _vote_candidates(candidates)
+    # Encontrar la conf REAL del texto ganador (no el score con bonus)
+    best_conf = 0.0
+    for text, conf, engine in candidates:
+        key = re.sub(r"[^A-Z0-9]", "", text.upper())
+        target = re.sub(r"[^A-Z0-9]", "", best_text.upper())
+        if key == target and conf > best_conf:
+            best_conf = conf
+    return {
+        "text": best_text,
+        "confidence": float(best_conf),
+        "engine": best_engine,
+        "raw": [{"text": t, "confidence": c, "engine": e} for t, c, e in candidates],
+    }

@@ -38,7 +38,7 @@ sys.path.insert(0, str(ROOT))
 
 from src import YOLODetector
 from src.detector import adaptive_threshold
-from src.ocr import ocr_plate, is_tesseract_available
+from src.ocr import ocr_plate, ocr_plate_ensemble, is_tesseract_available
 
 
 # Pesos por default (cambiar si querés otro)
@@ -64,8 +64,8 @@ def parse_args():
     p.add_argument("--auto-conf", action="store_true",
                    help="Threshold adaptativo (ignora --conf)")
     p.add_argument("--ocr-engine", default="easyocr",
-                   choices=["easyocr", "tesseract", "both", "none"],
-                   help="Engine OCR: easyocr (default), tesseract, both (compara), none")
+                   choices=["easyocr", "tesseract", "both", "none", "ensemble"],
+                   help="Engine OCR: easyocr (default), tesseract, both (compara), ensemble (multi-scale), none")
     p.add_argument("--no-preprocess", dest="preprocess", action="store_false",
                    help="Saltar el preprocesamiento del crop antes de OCR")
     p.set_defaults(preprocess=True)
@@ -155,21 +155,28 @@ def main():
                     "tesseract": ["tesseract"],
                     "both": ["easyocr", "tesseract"],
                     "none": [],
+                    "ensemble": ["easyocr", "tesseract"],
                 }
                 engines = engines_map.get(args.ocr_engine, ["easyocr"])
                 if engines:
                     try:
-                        result = ocr_plate(
-                            crop,
-                            engines=engines,
-                            use_preprocess=args.preprocess,
-                        )
+                        if args.ocr_engine == "ensemble":
+                            result = ocr_plate_ensemble(
+                                crop,
+                                engines=engines,
+                                scales=(1.0, 2.0, 3.0),
+                                use_preprocess=args.preprocess,
+                            )
+                        else:
+                            result = ocr_plate(
+                                crop,
+                                engines=engines,
+                                use_preprocess=args.preprocess,
+                            )
                         plate["raw_text"] = result["text"]
                         plate["ocr_conf"] = result["confidence"]
                         plate["ocr_engine"] = result["engine"]
-                        plate["ocr_raw"] = {
-                            k: list(v) for k, v in result.get("raw", {}).items()
-                        }
+                        plate["ocr_raw"] = result.get("raw", [])
                         # Validar patron
                         plate["text"], plate["pattern_matched"] = _match_pattern(
                             result["text"], args.pattern
@@ -226,6 +233,11 @@ _PATTERNS = {
 
 
 def _match_pattern(text: str, mode: str) -> tuple:
+    """Devuelve (text_matched, country) si matchea patron, sino devuelve el texto raw sin match.
+
+    Esto permite mostrar el texto OCR siempre (incluso si no matchea un pais especifico)
+    y marcar aparte si fue validado.
+    """
     if not text or mode == "off":
         return ("", "")
     import re
@@ -239,7 +251,8 @@ def _match_pattern(text: str, mode: str) -> tuple:
         for pat, country in _PATTERNS.get(m, []):
             if re.match(pat, t) or re.match(pat, t_compact):
                 return (t, country)
-    return ("", "")
+    # No matcheo patron, pero devolvemos el texto raw igual
+    return (t, "")
 
 
 if __name__ == "__main__":

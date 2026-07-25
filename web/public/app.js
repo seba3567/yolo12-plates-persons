@@ -238,7 +238,7 @@ function showMeta(d) {
     : `${d.conf_threshold}`;
   const ocrLabel = d.ocr_engine === "none"
     ? "off"
-    : `${d.ocr_engine}${d.preprocess ? " +preproc" : ""}${!d.tesseract_available && d.ocr_engine !== "easyocr" && d.ocr_engine !== "none" ? " (tess N/A)" : ""}`;
+    : `${d.ocr_engine}${d.preprocess ? " +preproc" : ""}${!d.tesseract_available && (d.ocr_engine === "tesseract" || d.ocr_engine === "ensemble" || d.ocr_engine === "both") ? " (tess N/A)" : ""}`;
   const fields = [
     ["Imagen", `${d.image.width}×${d.image.height}`],
     ["Patentes", `${d.plates_count}`],
